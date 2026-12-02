@@ -163,9 +163,22 @@ private:
   expand_atom_for_batch(Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo) const;
   std::vector<double> evaluate_batch_potential_energy(
     Atom& atom, Box& box, std::vector<Group>& group, Force& force) const;
-  void write_initial_outputs(const QCT_Modes& qct_modes, const Box& box) const;
+  void write_initial_outputs(const QCT_Modes& qct_modes, const Box& box, bool tga = false) const;
   void initialize_harmonic_replicas(
     Atom& atom, Box& box, std::vector<Group>& group, GPU_Vector<double>& thermo, Force& force);
+
+protected:
+  // Installs one externally sampled phase point (e.g. TGA) as replica 0,
+  // writes the standard QCT initial outputs, and marks the ensemble initialized.
+  // Reusable by derived LSC ensembles whose sampling lives in their own module.
+  void initialize_external_phase_point(
+    Atom& atom,
+    Box& box,
+    std::vector<Group>& group,
+    GPU_Vector<double>& thermo,
+    const std::vector<double>& position,
+    const std::vector<double>& velocity,
+    double log_weight);
 
 public:
   // Returns the sampling temperature, used by the Integrate layer to set

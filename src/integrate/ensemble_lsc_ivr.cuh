@@ -33,6 +33,7 @@ conductivity via the Green-Kubo relation.
 
 #pragma once
 #include "ensemble_qct.cuh"
+#include "lsc_tga.cuh"
 
 class Ensemble_LSC_IVR : public Ensemble_QCT
 {
@@ -55,4 +56,8 @@ public:
 
 private:
   bool periodic_system_ = false;
+  bool tga_ = false, sampled_ = false, dispersion_ = false;
+  std::string potential_file_, axes_ = "xyz";
+  std::vector<int> active_atoms_;
+  lsc_tga::Options options_;
 };
