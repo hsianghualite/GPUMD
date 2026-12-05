@@ -319,6 +319,53 @@ Reference Slurm batch scripts for HPC:
 For complete documentation including theory, physical constants,
 troubleshooting, and examples, see [`docs/lsc_ivr.md`](../../docs/lsc_ivr.md).
 
+## Fixed-origin kinetic-current benchmarks (stages 1-2)
+
+`run_fixed_origins.py` propagates externally supplied phase points with GPUMD
+NVE and writes separable per-origin current products. It does not sample an
+initial distribution, apply a Kubo insertion, or infer a thermal conductivity.
+Use it to separate initial-operator error from classical-propagation error.
+
+### Input phase points
+
+`--phase-points` takes one or more extxyz files whose frames carry a
+`vel:R:3` property in angstrom/femtosecond. `--model` supplies the matching
+cell, PBC, atom order, and masses. ASE reads a `vel:R:3` column into
+`atoms.arrays['momenta']`; the driver accepts that spelling and writes GPUMD's
+required `vel:R:3` into `model.xyz`. `--kubo` optionally supplies one
+normalized Kubo initial operator per phase point as
+`seed,Ax_eVA_ps,Ay_eVA_ps,Az_eVA_ps`; the seeds must equal `--seed` plus the
+zero-based phase-point index, and no extra reweighting is applied.
+
+### Output files
+
+Each `origin-*/` directory holds `kinetic_current.csv` (pure
+`sum_i K_i v_i`, no potential advection), `total_current.csv` (GPUMD
+`compute jp jk`), `bare_kinetic_product.csv` and `bare_total_product.csv`
+(`J(t).*J(0)` per component), and, when `--kubo` is given,
+`kubo_product.csv` (`J(t).*A(0)` for both total and kinetic currents).
+`origins.csv` records seed, method, volume, temperature, and time grid.
+
+### 1D kinetic-current references
+
+`lsc_kinetic_1d.py` freezes independent benchmarks for the quartic potential
+`V=0.32x^2+0.12x^4` at `beta=1.2`, `m=hbar=Omega=1`:
+
+| Method | C(0) | -C''(0) | C(0.5) | C(1.0) |
+|--------|-----:|--------:|-------:|-------:|
+| Quantum spectrum | 2.689573064259 | 9.134568792896 | 1.889630518289 | 0.411695191122 |
+| Exact-Wigner LSC | 2.68957306 | 9.57814834 | 1.85466531 | 0.31426389 |
+| OPIG frozen LH | 2.86388159 | 9.28735001 | 2.00326954 | 0.33318190 |
+| OPIG bare | 3.87305392 | 11.55106923 | 2.78366571 | 0.28440831 |
+| LGA LH | 2.76875887 | 8.79559962 | 1.96283169 | 0.32336350 |
+| TGA packet LH | 2.55796345 | 10.81325483 | 1.72054786 | 0.35924471 |
+| Classical bare | 2.17013889 | 5.95423089 | 1.55412410 | 0.31572012 |
+
+The local-harmonic insertion is exact only for a harmonic oscillator with its
+true thermal precision `A=2*tanh(beta*hbar*omega/2)/(m*hbar*omega)`. Substituting
+an arbitrary `A(x)` and freezing its spatial dependence is a closure, not an
+exact anharmonic Kubo transform.
+
 ## Semiclassical methods roadmap
 
 For the broader semiclassical methods roadmap (LSC-IVR, RPMD correlation,

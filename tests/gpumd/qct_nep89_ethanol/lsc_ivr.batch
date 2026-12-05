@@ -173,7 +173,7 @@ for r in sorted_rows:
 
 # Ethanol vibrational modes (expected approximate ranges):
 # C-H stretch:  85-110 THz (2800-3700 cm-1)
-# O-H stretch:  100-115 THz (3300-3800 cm-1)  
+# O-H stretch:  100-115 THz (3300-3800 cm-1)
 # C-C stretch:  30-40 THz (1000-1300 cm-1)
 # C-O stretch:  30-40 THz (1000-1300 cm-1)
 # C-H bend:     45-60 THz (1500-2000 cm-1)

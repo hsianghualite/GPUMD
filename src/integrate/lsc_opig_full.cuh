@@ -13,8 +13,6 @@
     along with GPUMD.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* Codex: independent-walker full-atom OPIG sampling for LSC-IVR. */
-
 #pragma once
 #include "lsc_opig.cuh"
 #include <string>

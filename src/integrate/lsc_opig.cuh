@@ -13,8 +13,6 @@
     along with GPUMD.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* Codex: low-dimensional OPIG initial conditions from direct open-bridge MC. */
-
 #pragma once
 #include <cstdint>
 #include <string>

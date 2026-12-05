@@ -438,8 +438,9 @@ Key points:
   autocorrelation during the LSC-IVR stage, which is post-processed with
   Wigner-weighted merging via `run_multigpu.py --workflow hac`.
 
-This two-stage workflow is the recommended approach for condensed-phase thermal
-conductivity calculations with LSC-IVR quantum corrections.
+This is a legacy multi-origin HAC diagnostic. For fixed-origin LSC-IVR thermal
+conductivity start each trajectory from a newly sampled minimum and follow
+[the total-current and memory-kernel workflow](../doc/gpumd/input_parameters/ensemble_lsc_ivr.rst).
 
 ## Running on HPC (Slurm)
 
@@ -571,11 +572,11 @@ use 0.05 fs or smaller.
 
 ## References
 
-1. H. Wang, X. Sun, W. H. Miller, *J. Chem. Phys.* **112**, 521 (1999).  
+1. H. Wang, X. Sun, W. H. Miller, *J. Chem. Phys.* **112**, 521 (1999).
    (LSC-IVR / Wigner-Liouville dynamics)
-2. J. A. Poulsen et al., *J. Chem. Phys.* **134**, 074309 (2011).  
+2. J. A. Poulsen et al., *J. Chem. Phys.* **134**, 074309 (2011).
    (LSC-IVR for vibrational spectra)
-3. R. Hernandez, G. A. Voth, *Chem. Phys. Lett.* **323**, 89 (2000).  
+3. R. Hernandez, G. A. Voth, *Chem. Phys. Lett.* **323**, 89 (2000).
    (Anharmonic reweighting for Wigner sampling)
 4. See also: `tools/qct/SEMICLASSICAL_ROADMAP.md` for the broader semiclassical
    methods roadmap in GPUMD.
@@ -679,10 +680,9 @@ instead of the standard one-sided form:
 C(t) = <A(0) B(t)>
 ```
 
-For **real autocorrelations** (where A = B), the FB form is mathematically
-identical to the one-sided form because the autocorrelation is an even function
-of time. The FB form's benefit is **statistical**: it reduces systematic bias
-for short trajectories and symmetric operators.
+Moving the time origin requires stationarity, not merely a real or even
+autocorrelation. Classical propagation need not preserve a thermal Wigner
+distribution; midpoint splitting is not equivalent to fresh Wigner origins.
 
 ### Two implementations
 
@@ -703,9 +703,8 @@ This is a pure post-processing operation — no C++ changes are needed.
 
 #### 2. HAC-based (thermal conductivity)
 
-For thermal conductivity via Green-Kubo, GPUMD's `compute_hac` already
-performs multi-time-origin averaging (all possible time origins), which
-subsumes the statistical benefit of the FB form. The `fb_lsc_ivr.py` tool
+GPUMD's `compute_hac` performs multi-time-origin averaging of the potential
+heat current. It is not a fixed-origin Kubo estimator. The `fb_lsc_ivr.py` tool
 reads `hac.out` files and provides:
 
 - Wigner-weighted multi-replica merge
@@ -730,7 +729,7 @@ Output CSV columns:
 
 | Use case | Recommendation | Reason |
 |----------|----------------|--------|
-| Thermal conductivity (HAC) | Either (equivalent) | GPUMD's multi-origin averaging already captures FB benefit |
+| LSC-IVR thermal conductivity | `dump_lsc_current` | One newly sampled origin per independent trajectory |
 | Molecular spectra (short traj) | FB (`--symmetric`) | Better statistics for short trajectories |
 | Molecular spectra (long traj) | Either | Multi-origin averaging in `compute_correlation` is sufficient |
 | Mode-resolved correlations | Either | Both use the same trajectory data |
@@ -739,7 +738,6 @@ Output CSV columns:
 
 - The FB trajectory form reduces maximum correlation time by half
   (midpoint splitting requires frames on both sides)
-- For HAC-based thermal conductivity, the FB form is mathematically
-  identical to the one-sided form for real autocorrelations
+- Merging existing `hac.out` files cannot recover the lost individual origins.
 - True FB trajectory propagation (forward then backward integration)
   is only needed for SC-IVR/FBTS, not for LSC-IVR
