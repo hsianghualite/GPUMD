@@ -163,7 +163,8 @@ private:
   expand_atom_for_batch(Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo) const;
   std::vector<double> evaluate_batch_potential_energy(
     Atom& atom, Box& box, std::vector<Group>& group, Force& force) const;
-  void write_initial_outputs(const QCT_Modes& qct_modes, const Box& box, bool tga = false) const;
+  void write_initial_outputs(
+    const QCT_Modes& qct_modes, const Box& box, const char* sampling_label = nullptr) const;
   void initialize_harmonic_replicas(
     Atom& atom, Box& box, std::vector<Group>& group, GPU_Vector<double>& thermo, Force& force);
 
@@ -178,7 +179,8 @@ protected:
     GPU_Vector<double>& thermo,
     const std::vector<double>& position,
     const std::vector<double>& velocity,
-    double log_weight);
+    double log_weight,
+    const char* sampling_label);
 
 public:
   // Returns the sampling temperature, used by the Integrate layer to set

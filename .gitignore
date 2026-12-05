@@ -66,3 +66,7 @@ tests/gpumd/qct_validation/**/gpumd.log
 time.txt
 
 src/.wpe_obj/
+tests_pytest/test_qct_analytic_hessian.py
+tools/phonon/test_nep_hessian.py
+.worktrees/
+archives/

@@ -1402,7 +1402,8 @@ std::vector<double> Ensemble_QCT::evaluate_batch_potential_energy(
   return result;
 }
 
-void Ensemble_QCT::write_initial_outputs(const QCT_Modes& qct_modes, const Box& box, bool tga) const
+void Ensemble_QCT::write_initial_outputs(
+  const QCT_Modes& qct_modes, const Box& box, const char* sampling_label) const
 {
   std::ofstream summary_output("qct_initial_summary.csv");
   if (!summary_output.is_open()) {
@@ -1451,7 +1452,7 @@ void Ensemble_QCT::write_initial_outputs(const QCT_Modes& qct_modes, const Box& 
   } else if (sampling_mode_ == Sampling_Mode::semiclassical) {
     mode_output << "semiclassical\n";
   } else {
-    mode_output << (tga ? "tga\n" : "wigner\n");
+    mode_output << (sampling_label ? sampling_label : "wigner") << '\n';
   }
   mode_output
     << "replica,seed,mode,frequency_THz,active,energy_eV,phase_rad,Q_sqrt_amu_A,P_sqrt_eV\n";
@@ -1510,7 +1511,8 @@ void Ensemble_QCT::initialize_external_phase_point(
   GPU_Vector<double>&,
   const std::vector<double>& position,
   const std::vector<double>& velocity,
-  double log_weight)
+  double log_weight,
+  const char* sampling_label)
 {
   atoms_per_replica_ = atom.number_of_atoms;
   replica_seeds_.assign(1, seed_);
@@ -1528,7 +1530,7 @@ void Ensemble_QCT::initialize_external_phase_point(
   atom.cpu_velocity_per_atom = velocity;
   atom.position_per_atom.copy_from_host(position.data());
   atom.velocity_per_atom.copy_from_host(velocity.data());
-  write_initial_outputs(metadata, box, true);
+  write_initial_outputs(metadata, box, sampling_label);
   initialized_ = true;
 }
 

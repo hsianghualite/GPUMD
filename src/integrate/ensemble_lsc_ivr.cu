@@ -31,9 +31,12 @@ duplication.
 Major contributors:
   Codex: optional "sampling tga" initial conditions (thermal Gaussian packet
          sampling with the analytic NEP Hessian, see integrate/lsc_tga.cu).
+         Optional "sampling opig" initial conditions from direct open-bridge MC.
+         LGA and LHA momentum sampling with linear Kubo current output.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_lsc_ivr.cuh"
+#include "lsc_local_gaussian.cuh"
 #include "utilities/error.cuh"
 #include <algorithm>
 #include <cmath>
@@ -43,20 +46,22 @@ Major contributors:
 #include <string>
 #include <vector>
 
-static bool sampling_tga(const std::vector<std::string>& tokens)
+static std::string sampling_mode(const std::vector<std::string>& tokens)
 {
   if (tokens.size() < 3 || (tokens.size() - 3) % 2)
     PRINT_INPUT_ERROR("Expected lsc_ivr T [keyword value ...].");
-  bool found = false, tga = false;
+  std::string mode;
   for (size_t key = 3; key < tokens.size(); key += 2) {
     if (tokens[key] != "sampling")
       continue;
-    if (found || (tokens[key + 1] != "tga" && tokens[key + 1] != "wigner"))
-      PRINT_INPUT_ERROR("Specify sampling wigner or tga once.");
-    found = true;
-    tga = tokens[key + 1] == "tga";
+    const auto& value = tokens[key + 1];
+    if (
+      !mode.empty() ||
+      (value != "tga" && value != "wigner" && value != "opig" && value != "lga" && value != "lha"))
+      PRINT_INPUT_ERROR("Specify sampling wigner, tga, opig, lga, or lha once.");
+    mode = value;
   }
-  return tga;
+  return mode.empty() ? "wigner" : mode;
 }
 
 Ensemble_LSC_IVR::Ensemble_LSC_IVR(
@@ -65,6 +70,7 @@ Ensemble_LSC_IVR::Ensemble_LSC_IVR(
   const bool dftd3_enabled)
   : Ensemble_QCT(
       [&tokens]() {
+        const bool external = sampling_mode(tokens) != "wigner";
         // Transform: ensemble lsc_ivr T [key=value ...]
         // Into:       ensemble qct wigner temperature T [key=value ...]
         std::vector<std::string> transformed;
@@ -73,12 +79,11 @@ Ensemble_LSC_IVR::Ensemble_LSC_IVR(
         transformed.push_back("qct");
         transformed.push_back("wigner");
         transformed.push_back("temperature");
-        const bool tga = sampling_tga(tokens);
         transformed.push_back(tokens[2]);
-        if (tga)
+        if (external)
           transformed.insert(transformed.end(), {"anharmonic_reweighting", "no"});
         for (size_t key = 3; key < tokens.size(); key += 2) {
-          if (tokens[key] == "sampling" || (tga && tokens[key] != "seed"))
+          if (tokens[key] == "sampling" || (external && tokens[key] != "seed"))
             continue;
           transformed.insert(transformed.end(), {tokens[key], tokens[key + 1]});
         }
@@ -90,8 +95,11 @@ Ensemble_LSC_IVR::Ensemble_LSC_IVR(
   // The base class constructor has already parsed everything as
   // "qct wigner temperature T ..." and set up Wigner sampling.
   type = EnsembleType::LSC_IVR;
-  tga_ = sampling_tga(tokens);
-  if (tga_) {
+  sampling_ = sampling_mode(tokens);
+  if (sampling_ != "wigner") {
+    const bool tga = sampling_ == "tga";
+    const bool opig = sampling_ == "opig";
+    const bool local = sampling_ == "lga" || sampling_ == "lha";
     options_.temperature_K = get_sample_temperature();
     potential_file_ = potential_filename;
     dispersion_ = dftd3_enabled;
@@ -100,22 +108,24 @@ Ensemble_LSC_IVR::Ensemble_LSC_IVR(
       const auto& key = tokens[index];
       const auto& value = tokens[index + 1];
       if (!seen.insert(key).second)
-        PRINT_INPUT_ERROR("Duplicate TGA option.");
+        PRINT_INPUT_ERROR("Duplicate LSC-IVR sampling option.");
       if (key == "sampling")
         continue;
-      if (key == "seed")
-        options_.seed = get_int_from_token(value, __FILE__, __LINE__);
-      else if (key == "replicas" && value == "1")
+      if (key == "seed") {
+        options_.seed = opig_options_.seed = get_int_from_token(value, __FILE__, __LINE__);
+      } else if (key == "replicas" && value == "1")
         continue;
       else if (key == "anharmonic_reweighting" && value == "no")
         continue;
-      else if (key == "active_axes") {
+      else if (local && key == "kubo_mode" && (value == "linear" || value == "kinetic-cubic")) {
+        kinetic_cubic_ = value == "kinetic-cubic";
+      } else if ((tga || opig) && key == "active_axes") {
         axes_ = value;
         if (
           axes_.empty() || axes_.find_first_not_of("xyz") != std::string::npos ||
           std::set<char>(axes_.begin(), axes_.end()).size() != axes_.size())
-          PRINT_INPUT_ERROR("Invalid TGA active_axes.");
-      } else if (key == "active_atoms") {
+          PRINT_INPUT_ERROR("Invalid LSC-IVR active_axes.");
+      } else if ((tga || opig) && key == "active_atoms") {
         size_t start = 0;
         while (true) {
           const size_t end = value.find(',', start);
@@ -123,27 +133,61 @@ Ensemble_LSC_IVR::Ensemble_LSC_IVR(
           if (
             atom < 0 ||
             std::find(active_atoms_.begin(), active_atoms_.end(), atom) != active_atoms_.end())
-            PRINT_INPUT_ERROR("Invalid TGA active_atoms list.");
+            PRINT_INPUT_ERROR("Invalid LSC-IVR active_atoms list.");
           active_atoms_.push_back(atom);
           if (end == std::string::npos)
             break;
           start = end + 1;
         }
-      } else if (key == "ode_rtol")
+      } else if (opig && key == "opig_slices")
+        opig_options_.slices = get_int_from_token(value, __FILE__, __LINE__);
+      else if (opig && key == "opig_equilibration")
+        opig_options_.equilibration = get_int_from_token(value, __FILE__, __LINE__);
+      else if (opig && key == "opig_samples")
+        opig_options_.samples = get_int_from_token(value, __FILE__, __LINE__);
+      else if (opig && key == "opig_blocks")
+        opig_options_.blocks = get_int_from_token(value, __FILE__, __LINE__);
+      else if (opig && key == "opig_walkers")
+        opig_options_.walkers = get_int_from_token(value, __FILE__, __LINE__);
+      else if (opig && key == "opig_thin")
+        opig_options_.thin = get_int_from_token(value, __FILE__, __LINE__);
+      else if (opig && key == "opig_leapfrog")
+        opig_options_.leapfrog = get_int_from_token(value, __FILE__, __LINE__);
+      else if (opig && key == "opig_step_size")
+        opig_options_.step_size = get_double_from_token(value, __FILE__, __LINE__);
+      else if (opig && key == "opig_kernel") {
+        if (value != "hmc" && value != "pcn")
+          PRINT_INPUT_ERROR("Invalid OPIG kernel.");
+        opig_options_.kernel = value;
+      } else if (opig && key == "opig_max_cp_rel_se")
+        opig_options_.max_cp_rel_se = get_double_from_token(value, __FILE__, __LINE__);
+      else if (opig && key == "opig_ridge")
+        opig_options_.ridge = get_double_from_token(value, __FILE__, __LINE__);
+      else if (opig && key == "opig_com") {
+        if (value != "none" && value != "zero_momentum" && value != "unconstrained_thermal")
+          PRINT_INPUT_ERROR("Invalid OPIG center-of-mass ensemble.");
+        opig_options_.com_ensemble = value;
+      } else if (tga && key == "ode_rtol")
         options_.relative_tolerance = get_double_from_token(value, __FILE__, __LINE__);
-      else if (key == "ode_atol_scale")
+      else if (tga && key == "ode_atol_scale")
         options_.absolute_tolerance_scale = get_double_from_token(value, __FILE__, __LINE__);
-      else if (key == "tga_mh_steps")
+      else if (tga && key == "tga_mh_steps")
         options_.q0_metropolis_steps = get_int_from_token(value, __FILE__, __LINE__);
-      else if (key == "tga_max_steps")
+      else if (tga && key == "tga_max_steps")
         options_.maximum_steps = get_int_from_token(value, __FILE__, __LINE__);
-      else if (key == "tga_proposal_scale")
+      else if (tga && key == "tga_proposal_scale")
         options_.q0_proposal_scale = get_double_from_token(value, __FILE__, __LINE__);
       else
         PRINT_INPUT_ERROR(
-          ("Unsupported sampling tga option or value: " + key + " " + value).c_str());
+          ("Unsupported sampling " + sampling_ + " option or value: " + key + " " + value).c_str());
     }
-    printf("    TGA packet sampling with the analytic NEP Hessian.\n");
+    if (tga)
+      printf("    TGA packet sampling with the analytic NEP Hessian.\n");
+    else if (opig)
+      printf("    OPIG conditional momentum sampling with direct open bridges.\n");
+    else
+      printf(
+        "    Local momentum sampling (%s) with the analytic NEP Hessian.\n", sampling_.c_str());
     return;
   }
 
@@ -160,7 +204,53 @@ void Ensemble_LSC_IVR::initialize_before_run(
   // so for the typical LSC-IVR case (replicas=1, PBC), no special
   // handling is needed — the base class PBC check passes naturally.
   periodic_system_ = box.pbc_x || box.pbc_y || box.pbc_z;
-  if (tga_) {
+  if (sampling_ == "lga" || sampling_ == "lha") {
+    if (sampled_)
+      return;
+    if (fixed_group >= 0)
+      PRINT_INPUT_ERROR("LGA/LHA sampling requires all atoms to be mobile.");
+    atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
+    auto velocity = lsc_local_gaussian::sample(
+      sampling_ == "lha",
+      kinetic_cubic_,
+      get_sample_temperature(),
+      static_cast<int>(options_.seed),
+      potential_file_,
+      dispersion_,
+      force,
+      box,
+      atom);
+    initialize_external_phase_point(
+      atom, box, group, thermo, atom.cpu_position_per_atom, velocity, 0.0, sampling_.c_str());
+    sampled_ = true;
+    return;
+  }
+  if (sampling_ == "opig") {
+    if (sampled_)
+      return;
+    std::vector<double> velocity;
+    atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
+    lsc_opig::sample_momentum(
+      opig_options_,
+      get_sample_temperature(),
+      dispersion_,
+      potential_file_,
+      active_atoms_,
+      axes_,
+      fixed_group,
+      fixed_grouping_method,
+      atom,
+      box,
+      group,
+      force,
+      atom.cpu_position_per_atom,
+      velocity);
+    initialize_external_phase_point(
+      atom, box, group, thermo, atom.cpu_position_per_atom, velocity, 0.0, "opig");
+    sampled_ = true;
+    return;
+  }
+  if (sampling_ == "tga") {
     if (sampled_)
       return;
     std::vector<lsc_tga::SampledOrigin> origins;
@@ -207,7 +297,7 @@ void Ensemble_LSC_IVR::initialize_before_run(
     if (!output)
       PRINT_INPUT_ERROR("Failed writing lsc_tga_packet.out.");
     initialize_external_phase_point(
-      atom, box, group, thermo, origins.front().position, origins.front().velocity, 0.0);
+      atom, box, group, thermo, origins.front().position, origins.front().velocity, 0.0, "tga");
     sampled_ = true;
     return;
   }

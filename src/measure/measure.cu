@@ -42,8 +42,6 @@ Major contributors:
 #include "measure/dump/dump_beads.cuh"
 #include "measure/dump/dump_cg.cuh"
 #include "measure/dump/dump_dipole.cuh"
-#include "measure/dump_centroid.cuh"
-#include "measure/dump_qct.cuh"
 #include "measure/dump/dump_netcdf.cuh"
 #include "measure/dump/dump_observer.cuh"
 #include "measure/dump/dump_polarizability.cuh"
@@ -51,11 +49,14 @@ Major contributors:
 #include "measure/dump/dump_shock_nemd.cuh"
 #include "measure/dump/dump_thermo.cuh"
 #include "measure/dump/dump_xyz.cuh"
+#include "measure/dump_centroid.cuh"
+#include "measure/dump_qct.cuh"
 #include "measure/enhanced_sampling/enhanced_sampling.cuh"
 #include "measure/structure/adf.cuh"
 #include "measure/structure/angular_rdf.cuh"
 #include "measure/structure/orientorder.cuh"
 #include "measure/structure/rdf.cuh"
+#include "measure/transport/dump_lsc_current.cuh"
 #include "measure/transport/hac.cuh"
 #include "measure/transport/hnemd_kappa.cuh"
 #include "measure/transport/hnemdec_kappa.cuh"
@@ -149,6 +150,8 @@ bool Measure::parse_action(
     std::unique_ptr<Action> action;
     action.reset(new Dump_Shock_NEMD(tokens));
     actions_.emplace_back(std::move(action));
+  } else if (tokens[0] == "dump_lsc_current") {
+    actions_.emplace_back(new Dump_LSC_Current(tokens));
   } else if (tokens[0] == "dump_qct") {
     std::unique_ptr<Action> action;
     action.reset(new Dump_QCT(tokens));
@@ -450,15 +453,7 @@ void Measure::process_initial(
 {
   for (auto& action : actions_) {
     action->process_initial(
-      number_of_steps,
-      fixed_group,
-      move_group,
-      integrate,
-      box,
-      group,
-      thermo,
-      atom,
-      force);
+      number_of_steps, fixed_group, move_group, integrate, box, group, thermo, atom, force);
   }
 }
 
